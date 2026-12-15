@@ -18,6 +18,7 @@ import {
 } from './engine/skillSwapEngine';
 
 const STORAGE_KEY = 'skillswap_app_state_v1';
+const THEME_KEY = 'skillswap_theme_v1';
 const ROLL_NUMBER = '2601030093';
 
 function loadInitialState() {
@@ -40,14 +41,31 @@ function loadInitialState() {
   }
 }
 
+function loadInitialTheme() {
+  try {
+    return window.localStorage.getItem(THEME_KEY) === 'dark';
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
   const [state, setState] = useState(loadInitialState);
+  const [darkMode, setDarkMode] = useState(loadInitialTheme);
   const [activeTab, setActiveTab] = useState('marketplace');
   const [selectedOfferId, setSelectedOfferId] = useState(null);
-  const [banner, setBanner] = useState(null); // { type: 'success' | 'error', text: string }
+  const [banner, setBanner] = useState(null);
   const [now, setNow] = useState(() => Date.now());
 
-  // Persist every state change to localStorage
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    try {
+      window.localStorage.setItem(THEME_KEY, darkMode ? 'dark' : 'light');
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [darkMode]);
+
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -56,7 +74,6 @@ export default function App() {
     }
   }, [state]);
 
-  // Keep current wall-clock time fresh for 2-hour and start-time checks
   useEffect(() => {
     const interval = window.setInterval(() => {
       setNow(Date.now());
@@ -65,7 +82,7 @@ export default function App() {
   }, []);
 
   const showBanner = (type, text) => {
-    setBanner({ type, text });
+    setBanner({ type, text, key: Date.now() });
   };
 
   const handleSwitchMember = (memberId) => {
@@ -112,7 +129,7 @@ export default function App() {
     );
     if (!result.ok) {
       showBanner('error', result.error);
-      return;
+      return result;
     }
     setState(result.state);
     showBanner('success', result.message);
@@ -128,7 +145,7 @@ export default function App() {
     );
     if (!result.ok) {
       showBanner('error', result.error);
-      return;
+      return result;
     }
     setState(result.state);
     showBanner('success', result.message);
@@ -179,7 +196,7 @@ export default function App() {
     : null;
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100">
       <Header
         state={state}
         activeTab={activeTab}
@@ -189,24 +206,26 @@ export default function App() {
         rollNumber={ROLL_NUMBER}
         activeBookingsCount={activeBookingsCount}
         mentorPendingCount={mentorPendingCount}
+        darkMode={darkMode}
+        onToggleDarkMode={() => setDarkMode((prev) => !prev)}
       />
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 space-y-5">
-        {/* Global Status Banner */}
         {banner && (
           <div
+            key={banner.key}
             role="status"
-            className={`flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-sm font-medium shadow-2xs ${
+            className={`animate-slide-up flex items-start justify-between gap-3 rounded-2xl border px-4 py-3 text-sm font-semibold shadow-sm ${
               banner.type === 'error'
-                ? 'border-rose-200 bg-rose-50 text-rose-800'
-                : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-200'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-200'
             }`}
           >
             <div className="flex items-start gap-2.5">
               {banner.type === 'error' ? (
-                <AlertCircle className="h-5 w-5 shrink-0 text-rose-600 mt-0.5" />
+                <AlertCircle className="h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
               ) : (
-                <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 mt-0.5" />
+                <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400 mt-0.5" />
               )}
               <span>{banner.text}</span>
             </div>
@@ -255,9 +274,9 @@ export default function App() {
         {activeTab === 'insights' && <InsightsView state={state} now={now} />}
       </main>
 
-      <footer className="border-t border-slate-200 bg-white py-4 text-center text-xs text-slate-500">
+      <footer className="border-t border-slate-200 bg-white/80 py-4 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900/80 dark:text-slate-400">
         SkillSwap • Peer Skill Exchange &amp; Time-Credit Platform • Student Roll No:{' '}
-        <strong className="text-slate-700">{ROLL_NUMBER}</strong>
+        <strong className="text-slate-800 dark:text-slate-200">{ROLL_NUMBER}</strong>
       </footer>
 
       <BookingModal
