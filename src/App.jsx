@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, AlertCircle, X } from 'lucide-react';
 import Header from './components/Header';
 import MarketplaceView from './components/MarketplaceView';
@@ -7,7 +7,6 @@ import MySessionsView from './components/MySessionsView';
 import MentorDeskView from './components/MentorDeskView';
 import InsightsView from './components/InsightsView';
 import BookingModal from './components/BookingModal';
-import { createSeedState } from './engine/seedData';
 import {
   bookSession,
   cancelSession,
@@ -16,42 +15,19 @@ import {
   getActiveBookingsForMember,
   rateSession,
 } from './engine/skillSwapEngine';
+import {
+  loadPersistedState,
+  loadPersistedTheme,
+  resetPersistedState,
+  savePersistedState,
+  savePersistedTheme,
+} from './utils/storage';
 
-const STORAGE_KEY = 'skillswap_app_state_v1';
-const THEME_KEY = 'skillswap_theme_v1';
 const ROLL_NUMBER = '2601030093';
 
-function loadInitialState() {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createSeedState();
-    const parsed = JSON.parse(raw);
-    if (
-      !parsed ||
-      !Array.isArray(parsed.members) ||
-      !Array.isArray(parsed.offers) ||
-      !Array.isArray(parsed.bookings) ||
-      !Array.isArray(parsed.ledger)
-    ) {
-      return createSeedState();
-    }
-    return parsed;
-  } catch {
-    return createSeedState();
-  }
-}
-
-function loadInitialTheme() {
-  try {
-    return window.localStorage.getItem(THEME_KEY) === 'dark';
-  } catch {
-    return false;
-  }
-}
-
 export default function App() {
-  const [state, setState] = useState(loadInitialState);
-  const [darkMode, setDarkMode] = useState(loadInitialTheme);
+  const [state, setState] = useState(loadPersistedState);
+  const [darkMode, setDarkMode] = useState(loadPersistedTheme);
   const [activeTab, setActiveTab] = useState('marketplace');
   const [selectedOfferId, setSelectedOfferId] = useState(null);
   const [banner, setBanner] = useState(null);
@@ -59,19 +35,11 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
-    try {
-      window.localStorage.setItem(THEME_KEY, darkMode ? 'dark' : 'light');
-    } catch {
-      // Ignore storage quota errors
-    }
+    savePersistedTheme(darkMode);
   }, [darkMode]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore storage quota errors gracefully
-    }
+    savePersistedState(state);
   }, [state]);
 
   useEffect(() => {
@@ -95,10 +63,11 @@ export default function App() {
   };
 
   const handleResetDemo = () => {
-    const fresh = createSeedState(Date.now());
+    const currentNow = Date.now();
+    const fresh = resetPersistedState(currentNow);
     setState(fresh);
     setSelectedOfferId(null);
-    setNow(Date.now());
+    setNow(currentNow);
     showBanner('success', 'Demo data restored to its initial state.');
   };
 
@@ -182,18 +151,26 @@ export default function App() {
     return result;
   };
 
-  const activeBookingsCount = getActiveBookingsForMember(
-    state,
-    state.activeMemberId
-  ).length;
+  const activeBookingsCount = useMemo(
+    () => getActiveBookingsForMember(state, state.activeMemberId).length,
+    [state]
+  );
 
-  const mentorPendingCount = state.bookings.filter(
-    (b) => b.mentorId === state.activeMemberId && b.status === 'Booked'
-  ).length;
+  const mentorPendingCount = useMemo(
+    () =>
+      state.bookings.filter(
+        (b) => b.mentorId === state.activeMemberId && b.status === 'Booked'
+      ).length,
+    [state.bookings, state.activeMemberId]
+  );
 
-  const selectedOffer = selectedOfferId
-    ? state.offers.find((o) => o.id === selectedOfferId) || null
-    : null;
+  const selectedOffer = useMemo(
+    () =>
+      selectedOfferId
+        ? state.offers.find((o) => o.id === selectedOfferId) || null
+        : null,
+    [state.offers, selectedOfferId]
+  );
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100">
@@ -214,7 +191,8 @@ export default function App() {
         {banner && (
           <div
             key={banner.key}
-            role="status"
+            role={banner.type === 'error' ? 'alert' : 'status'}
+            aria-live={banner.type === 'error' ? 'assertive' : 'polite'}
             className={`animate-slide-up flex items-start justify-between gap-3 rounded-2xl border px-4 py-3 text-sm font-semibold shadow-sm ${
               banner.type === 'error'
                 ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-200'

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Calendar,
   Clock,
@@ -39,17 +39,27 @@ export default function MySessionsView({
   const [statusFilter, setStatusFilter] = useState('All');
   const [hoverRating, setHoverRating] = useState({});
 
-  const memberBookings = state.bookings
-    .filter((b) => b.learnerId === state.activeMemberId)
-    .slice()
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const memberBookings = useMemo(
+    () =>
+      state.bookings
+        .filter((b) => b.learnerId === state.activeMemberId)
+        .slice()
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+    [state.bookings, state.activeMemberId]
+  );
 
-  const visibleBookings =
-    statusFilter === 'All'
-      ? memberBookings
-      : memberBookings.filter((b) => b.status === statusFilter);
+  const visibleBookings = useMemo(
+    () =>
+      statusFilter === 'All'
+        ? memberBookings
+        : memberBookings.filter((b) => b.status === statusFilter),
+    [memberBookings, statusFilter]
+  );
 
-  const activeCount = memberBookings.filter((b) => b.status === 'Booked').length;
+  const activeCount = useMemo(
+    () => memberBookings.filter((b) => b.status === 'Booked').length,
+    [memberBookings]
+  );
 
   return (
     <div className="space-y-6">
@@ -64,11 +74,16 @@ export default function MySessionsView({
           </p>
         </div>
 
-        <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+        <div
+          role="group"
+          aria-label="Filter sessions by status"
+          className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800"
+        >
           {['All', 'Booked', 'Completed', 'Cancelled'].map((tab) => (
             <button
               key={tab}
               type="button"
+              aria-pressed={statusFilter === tab}
               onClick={() => setStatusFilter(tab)}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                 statusFilter === tab
@@ -215,7 +230,11 @@ export default function MySessionsView({
                             <span>Rated {booking.rating}/5</span>
                           </button>
                         ) : (
-                          <div className="flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-1.5 dark:border-amber-500/30 dark:bg-amber-500/10">
+                          <div
+                            role="group"
+                            aria-label={`Rate ${booking.offerTitle}`}
+                            className="flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-1.5 dark:border-amber-500/30 dark:bg-amber-500/10"
+                          >
                             <span className="text-xs font-bold text-amber-900 dark:text-amber-200 mr-1">
                               {activeHover ? RATING_LABELS[activeHover] : 'Rate session:'}
                             </span>

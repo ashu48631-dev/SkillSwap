@@ -254,13 +254,18 @@ export default function MarketplaceView({
       {/* Search, Quick Category Pills, Filter & Sort Controls */}
       <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xs space-y-4 dark:border-slate-800 dark:bg-slate-900">
         {/* Interactive Quick Category Pills */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div
+          role="group"
+          aria-label="Quick filter by category"
+          className="flex flex-wrap items-center gap-1.5"
+        >
           {['All', ...availableCategories].map((cat) => {
             const active = categoryFilter === cat;
             return (
               <button
                 key={cat}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setCategoryFilter(cat)}
                 className={`rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
                   active

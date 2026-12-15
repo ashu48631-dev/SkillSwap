@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   Clock,
@@ -20,6 +20,20 @@ export default function BookingModal({
   now,
 }) {
   const [modalError, setModalError] = useState(null);
+  const closeBtnRef = useRef(null);
+
+  useEffect(() => {
+    if (!offer) return undefined;
+    setModalError(null);
+    closeBtnRef.current?.focus();
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [offer, onClose]);
 
   if (!offer) return null;
 
@@ -77,6 +91,7 @@ export default function BookingModal({
             </p>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer dark:hover:bg-slate-800 dark:hover:text-slate-200"
@@ -122,7 +137,10 @@ export default function BookingModal({
           )}
 
           {modalError && (
-            <div className="animate-slide-up flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-200">
+            <div
+              role="alert"
+              className="animate-slide-up flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-200"
+            >
               <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
               <span>{modalError}</span>
             </div>

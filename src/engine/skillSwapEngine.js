@@ -1,6 +1,7 @@
 export const STARTING_CREDITS = 10;
 export const MAX_ACTIVE_BOOKINGS = 3;
 export const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
+export const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 export const MIN_CREDIT_COST = 1;
 export const MAX_CREDIT_COST = 5;
 export const VALID_DURATIONS = [30, 60];
@@ -25,6 +26,9 @@ export function getMemberBalance(state, memberId) {
   return STARTING_CREDITS + ledgerSum;
 }
 
+/**
+ * Returns a member's ledger transactions sorted newest-first.
+ */
 export function getMemberLedger(state, memberId) {
   return state.ledger
     .filter((entry) => entry.memberId === memberId)
@@ -32,6 +36,9 @@ export function getMemberLedger(state, memberId) {
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }
 
+/**
+ * Returns unbooked, future time slots for an offer sorted chronologically.
+ */
 export function getOpenSlots(offer, now = Date.now()) {
   return offer.slots
     .filter((slot) => !slot.bookedByBookingId && new Date(slot.startTime).getTime() > now)
@@ -39,10 +46,16 @@ export function getOpenSlots(offer, now = Date.now()) {
     .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
 }
 
+/**
+ * Returns the number of currently bookable open slots for an offer.
+ */
 export function getOpenSlotsCount(offer, now = Date.now()) {
   return getOpenSlots(offer, now).length;
 }
 
+/**
+ * Computes the average rating (rounded to 2 decimals) and review count for an offer.
+ */
 export function getOfferRatingStats(offer) {
   const ratings = offer.ratings || [];
   if (ratings.length === 0) {
@@ -55,10 +68,22 @@ export function getOfferRatingStats(offer) {
   };
 }
 
+/**
+ * Returns all active (status === 'Booked') learner bookings for a member.
+ */
 export function getActiveBookingsForMember(state, memberId) {
   return state.bookings.filter(
     (b) => b.learnerId === memberId && b.status === 'Booked'
   );
+}
+
+/**
+ * Checks whether two [startMs, endMs) intervals overlap. Back-to-back sessions do not overlap.
+ */
+export function doTimeWindowsOverlap(startAMs, durationAMins, startBMs, durationBMins) {
+  const endAMs = startAMs + durationAMins * 60_000;
+  const endBMs = startBMs + durationBMins * 60_000;
+  return startAMs < endBMs && startBMs < endAMs;
 }
 
 /**
@@ -123,11 +148,9 @@ export function bookSession(state, { memberId, offerId, slotId }, now = Date.now
   }
 
   // Rule 5: No overlapping active booking times
-  const slotEndMs = slotStartMs + offer.durationMinutes * 60_000;
   const overlapping = activeBookings.find((b) => {
     const bStartMs = new Date(b.startTime).getTime();
-    const bEndMs = bStartMs + b.durationMinutes * 60_000;
-    return slotStartMs < bEndMs && bStartMs < slotEndMs;
+    return doTimeWindowsOverlap(slotStartMs, offer.durationMinutes, bStartMs, b.durationMinutes);
   });
   if (overlapping) {
     return {
@@ -409,8 +432,8 @@ export function createOffer(
   const parsedDuration = Number(durationMinutes);
   const parsedCost = Number(creditCost);
 
-  if (!cleanTitle || cleanTitle.length < 3) {
-    return { ok: false, error: 'Offer title must be at least 3 characters.' };
+  if (!cleanTitle || cleanTitle.length < 3 || cleanTitle.length > 100) {
+    return { ok: false, error: 'Offer title must be between 3 and 100 characters.' };
   }
   if (!cleanCategory) {
     return { ok: false, error: 'Please select a valid category.' };
@@ -432,7 +455,6 @@ export function createOffer(
     return { ok: false, error: 'Add at least one valid future time slot.' };
   }
 
-  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
   const seen = new Set();
   const validatedIsoSlots = [];
 
@@ -444,10 +466,10 @@ export function createOffer(
     if (ms <= now) {
       return { ok: false, error: 'All time slots must be in the future.' };
     }
-    if (ms > now + sevenDaysMs + 60 * 60 * 1000) {
+    if (ms > now + SEVEN_DAYS_MS) {
       return {
         ok: false,
-        error: 'Time slots should be scheduled within the next 7 days.',
+        error: 'Time slots must be scheduled within the next 7 days.',
       };
     }
     const iso = new Date(ms).toISOString();

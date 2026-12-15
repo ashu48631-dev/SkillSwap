@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { createSeedState } from './seedData';
 import {
   STARTING_CREDITS,
+  TWO_HOURS_MS,
+  SEVEN_DAYS_MS,
   bookSession,
   cancelSession,
   completeSession,
@@ -11,6 +13,7 @@ import {
   getOpenSlotsCount,
   rateSession,
 } from './skillSwapEngine';
+import { isValidSkillSwapState } from '../utils/storage';
 
 function assertAllWalletsReconcile(state) {
   for (const member of state.members) {
@@ -318,5 +321,143 @@ describe('SkillSwap rules engine — full self-test scenarios', () => {
     );
     expect(validOffer.ok).toBe(true);
     expect(validOffer.state.offers.length).toBe(state.offers.length + 1);
+  });
+
+  it('Boundary: 2-hour cancellation threshold grants 100% at === 2h and 50% rounded down at 2h - 1ms', () => {
+    const now = new Date('2026-12-15T09:00:00.000Z').getTime();
+    const state = createSeedState(now);
+    const bk1005StartMs = new Date(
+      state.bookings.find((b) => b.id === 'BK-1005').startTime
+    ).getTime();
+
+    const exactTwoHours = cancelSession(
+      state,
+      { memberId: 'mem-diya', bookingId: 'BK-1005' },
+      bk1005StartMs - TWO_HOURS_MS
+    );
+    expect(exactTwoHours.ok).toBe(true);
+    expect(exactTwoHours.refundAmount).toBe(3);
+
+    const justUnderTwoHours = cancelSession(
+      state,
+      { memberId: 'mem-diya', bookingId: 'BK-1005' },
+      bk1005StartMs - TWO_HOURS_MS + 1
+    );
+    expect(justUnderTwoHours.ok).toBe(true);
+    expect(justUnderTwoHours.refundAmount).toBe(1);
+    assertAllWalletsReconcile(justUnderTwoHours.state);
+  });
+
+  it('Boundary: 1-credit session cancelled < 2h refunds 0 credits and reconciles ledger', () => {
+    const now = new Date('2026-12-15T09:00:00.000Z').getTime();
+    let state = createSeedState(now);
+
+    // OFF-5 costs 1 credit and SLOT-15 starts in 70 minutes (< 2h)
+    const booked = bookSession(
+      state,
+      { memberId: 'mem-aarav', offerId: 'OFF-5', slotId: 'SLOT-15' },
+      now
+    );
+    expect(booked.ok).toBe(true);
+    expect(getMemberBalance(booked.state, 'mem-aarav')).toBe(9);
+
+    const cancelled = cancelSession(
+      booked.state,
+      { memberId: 'mem-aarav', bookingId: booked.booking.id },
+      now
+    );
+    expect(cancelled.ok).toBe(true);
+    expect(cancelled.refundAmount).toBe(0);
+    expect(getMemberBalance(cancelled.state, 'mem-aarav')).toBe(9);
+    assertAllWalletsReconcile(cancelled.state);
+  });
+
+  it('Boundary: Mentor completion blocked 1ms before start and allowed at exact start time', () => {
+    const now = new Date('2026-12-15T09:00:00.000Z').getTime();
+    const state = createSeedState(now);
+    const bk1002StartMs = new Date(
+      state.bookings.find((b) => b.id === 'BK-1002').startTime
+    ).getTime();
+
+    const oneMsEarly = completeSession(
+      state,
+      { mentorId: 'mem-aarav', bookingId: 'BK-1002' },
+      bk1002StartMs - 1
+    );
+    expect(oneMsEarly.ok).toBe(false);
+
+    const exactStart = completeSession(
+      state,
+      { mentorId: 'mem-aarav', bookingId: 'BK-1002' },
+      bk1002StartMs
+    );
+    expect(exactStart.ok).toBe(true);
+    expect(getMemberBalance(exactStart.state, 'mem-aarav')).toBe(13);
+    assertAllWalletsReconcile(exactStart.state);
+  });
+
+  it('Boundary: Exact credit balance (4 cr for 4-cr session) succeeds and leaves 0 credits', () => {
+    const now = new Date('2026-12-15T09:00:00.000Z').getTime();
+    const state = createSeedState(now);
+    expect(getMemberBalance(state, 'mem-diya')).toBe(4);
+
+    // OFF-10 costs 4 credits
+    const booked = bookSession(
+      state,
+      { memberId: 'mem-diya', offerId: 'OFF-10', slotId: 'SLOT-30' },
+      now
+    );
+    expect(booked.ok).toBe(true);
+    expect(getMemberBalance(booked.state, 'mem-diya')).toBe(0);
+    assertAllWalletsReconcile(booked.state);
+  });
+
+  it('Validation & Integrity: Rejects slots beyond 7 days, invalid cost/rating bounds, and malformed persisted state', () => {
+    const now = new Date('2026-12-15T09:00:00.000Z').getTime();
+    const state = createSeedState(now);
+
+    const beyondSevenDays = createOffer(
+      state,
+      {
+        mentorId: 'mem-aarav',
+        title: 'Future Topic',
+        category: 'Programming',
+        level: 'Beginner',
+        durationMinutes: 30,
+        creditCost: 2,
+        slotStartTimes: [new Date(now + SEVEN_DAYS_MS + 60_000).toISOString()],
+      },
+      now
+    );
+    expect(beyondSevenDays.ok).toBe(false);
+    expect(beyondSevenDays.error).toMatch(/7 days/i);
+
+    const invalidCost = createOffer(
+      state,
+      {
+        mentorId: 'mem-aarav',
+        title: 'Future Topic',
+        category: 'Programming',
+        level: 'Beginner',
+        durationMinutes: 30,
+        creditCost: 6,
+        slotStartTimes: [new Date(now + 3 * 60 * 60 * 1000).toISOString()],
+      },
+      now
+    );
+    expect(invalidCost.ok).toBe(false);
+
+    const invalidRating = rateSession(state, {
+      memberId: 'mem-diya',
+      bookingId: 'BK-1006',
+      score: 6,
+    });
+    expect(invalidRating.ok).toBe(false);
+
+    expect(isValidSkillSwapState(state)).toBe(true);
+    expect(isValidSkillSwapState(null)).toBe(false);
+    expect(isValidSkillSwapState({ ...state, members: [] })).toBe(false);
+    expect(isValidSkillSwapState({ ...state, activeMemberId: 'missing-id' })).toBe(false);
+    expect(isValidSkillSwapState({ ...state, nextTxSeq: 0 })).toBe(false);
   });
 });

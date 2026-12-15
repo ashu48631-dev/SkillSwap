@@ -1,3 +1,6 @@
+/**
+ * Formats an ISO timestamp into a readable local date and time string.
+ */
 export function formatDateTime(isoString) {
   const date = new Date(isoString);
   if (Number.isNaN(date.getTime())) return 'Invalid date';
@@ -10,17 +13,14 @@ export function formatDateTime(isoString) {
   });
 }
 
-export function formatTimeOnly(isoString) {
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleTimeString(undefined, {
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
-
+/**
+ * Formats an ISO timestamp relative to `now` (e.g., "in 2h 15m" or "15m ago").
+ */
 export function formatRelativeTime(isoString, now = Date.now()) {
-  const diffMs = new Date(isoString).getTime() - now;
+  const targetMs = new Date(isoString).getTime();
+  if (Number.isNaN(targetMs)) return 'Invalid time';
+
+  const diffMs = targetMs - now;
   const absMins = Math.round(Math.abs(diffMs) / 60_000);
   const hours = Math.floor(absMins / 60);
   const mins = absMins % 60;
@@ -39,26 +39,36 @@ export function formatRelativeTime(isoString, now = Date.now()) {
   return diffMs >= 0 ? `in ${span}` : `${span} ago`;
 }
 
+/**
+ * Converts epoch milliseconds to a `datetime-local` input value string.
+ */
 export function toLocalDateTimeInputValue(ms) {
   const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return '';
   const pad = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
     d.getHours()
   )}:${pad(d.getMinutes())}`;
 }
 
+/**
+ * Exports a member's credit ledger and reconciled balance as a downloadable CSV file.
+ */
 export function exportLedgerToCsv(memberName, ledger, balance) {
   const escape = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
   const headers = ['Transaction ID', 'Date', 'Type', 'Booking ID', 'Session', 'Note', 'Amount'];
-  const rows = ledger.map((entry) => [
-    entry.id,
-    new Date(entry.createdAt).toISOString(),
-    entry.type,
-    entry.bookingId,
-    entry.sessionTitle,
-    entry.note,
-    entry.amount,
-  ]);
+  const rows = ledger.map((entry) => {
+    const date = new Date(entry.createdAt);
+    return [
+      entry.id,
+      Number.isNaN(date.getTime()) ? '' : date.toISOString(),
+      entry.type,
+      entry.bookingId,
+      entry.sessionTitle,
+      entry.note,
+      entry.amount,
+    ];
+  });
   rows.push(['', '', 'BALANCE', '', '', `${memberName} Current Balance`, balance]);
 
   const csv = [headers, ...rows].map((row) => row.map(escape).join(',')).join('\n');

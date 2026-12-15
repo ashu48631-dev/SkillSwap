@@ -38,28 +38,45 @@ const TYPE_BADGES = {
 export default function WalletView({ state }) {
   const [typeFilter, setTypeFilter] = useState('all');
 
-  const activeMember = state.members.find((m) => m.id === state.activeMemberId);
-  const balance = getMemberBalance(state, state.activeMemberId);
-  const ledger = getMemberLedger(state, state.activeMemberId);
+  const activeMember = useMemo(
+    () => state.members.find((m) => m.id === state.activeMemberId),
+    [state.members, state.activeMemberId]
+  );
+  const balance = useMemo(
+    () => getMemberBalance(state, state.activeMemberId),
+    [state]
+  );
+  const ledger = useMemo(
+    () => getMemberLedger(state, state.activeMemberId),
+    [state]
+  );
 
   const visibleLedger = useMemo(() => {
     if (typeFilter === 'all') return ledger;
     return ledger.filter((entry) => entry.type === typeFilter);
   }, [ledger, typeFilter]);
 
-  const ledgerSum = ledger.reduce((sum, e) => sum + e.amount, 0);
-  const totalSpent = ledger
-    .filter((e) => e.type === 'booking')
-    .reduce((sum, e) => sum + Math.abs(e.amount), 0);
-  const totalRefunded = ledger
-    .filter((e) => e.type === 'refund')
-    .reduce((sum, e) => sum + e.amount, 0);
-  const totalEarned = ledger
-    .filter((e) => e.type === 'earning')
-    .reduce((sum, e) => sum + e.amount, 0);
-
-  const totalVolume = totalEarned + totalRefunded + totalSpent;
-  const inflowPct = totalVolume > 0 ? Math.round(((totalEarned + totalRefunded) / totalVolume) * 100) : 50;
+  const { ledgerSum, totalSpent, totalRefunded, totalEarned, inflowPct } = useMemo(() => {
+    let sum = 0;
+    let spent = 0;
+    let refunded = 0;
+    let earned = 0;
+    for (const entry of ledger) {
+      sum += entry.amount;
+      if (entry.type === 'booking') spent += Math.abs(entry.amount);
+      else if (entry.type === 'refund') refunded += entry.amount;
+      else if (entry.type === 'earning') earned += entry.amount;
+    }
+    const volume = earned + refunded + spent;
+    const pct = volume > 0 ? Math.round(((earned + refunded) / volume) * 100) : 50;
+    return {
+      ledgerSum: sum,
+      totalSpent: spent,
+      totalRefunded: refunded,
+      totalEarned: earned,
+      inflowPct: pct,
+    };
+  }, [ledger]);
 
   return (
     <div className="space-y-6">
@@ -141,7 +158,11 @@ export default function WalletView({ state }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+            <div
+              role="group"
+              aria-label="Filter transactions by type"
+              className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800"
+            >
               {[
                 { id: 'all', label: 'All' },
                 { id: 'booking', label: 'Bookings' },
@@ -151,6 +172,7 @@ export default function WalletView({ state }) {
                 <button
                   key={t.id}
                   type="button"
+                  aria-pressed={typeFilter === t.id}
                   onClick={() => setTypeFilter(t.id)}
                   className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
                     typeFilter === t.id

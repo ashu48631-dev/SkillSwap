@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   PlusCircle,
   CalendarPlus,
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import {
   CATEGORIES,
+  SEVEN_DAYS_MS,
   VALID_DURATIONS,
   VALID_LEVELS,
   getOpenSlotsCount,
@@ -43,21 +44,26 @@ export default function MentorDeskView({
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [level, setLevel] = useState(VALID_LEVELS[0]);
   const [durationMinutes, setDurationMinutes] = useState(60);
-  const [creditCost, setCreditCost] = useState(3);
+  const [creditCost, setCreditCost] = useState('3');
   const [slotInput, setSlotInput] = useState(() =>
     toLocalDateTimeInputValue(Date.now() + 4 * 60 * 60 * 1000)
   );
   const [slotStartTimes, setSlotStartTimes] = useState([]);
   const [formError, setFormError] = useState(null);
 
-  const mentorOffers = state.offers.filter(
-    (o) => o.mentorId === state.activeMemberId
+  const mentorOffers = useMemo(
+    () => state.offers.filter((o) => o.mentorId === state.activeMemberId),
+    [state.offers, state.activeMemberId]
   );
 
-  const mentorBookings = state.bookings
-    .filter((b) => b.mentorId === state.activeMemberId)
-    .slice()
-    .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
+  const mentorBookings = useMemo(
+    () =>
+      state.bookings
+        .filter((b) => b.mentorId === state.activeMemberId)
+        .slice()
+        .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()),
+    [state.bookings, state.activeMemberId]
+  );
 
   const handleAddSlot = () => {
     setFormError(null);
@@ -70,8 +76,13 @@ export default function MentorDeskView({
       setFormError('Invalid date/time value.');
       return;
     }
-    if (ms <= Date.now()) {
+    const currentNow = Date.now();
+    if (ms <= currentNow) {
       setFormError('Slot time must be in the future.');
+      return;
+    }
+    if (ms > currentNow + SEVEN_DAYS_MS) {
+      setFormError('Time slots must be scheduled within the next 7 days.');
       return;
     }
     const iso = new Date(ms).toISOString();
@@ -137,7 +148,10 @@ export default function MentorDeskView({
 
         <form onSubmit={handleSubmitOffer} className="mt-4 space-y-4">
           {formError && (
-            <div className="animate-slide-up flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-200">
+            <div
+              role="alert"
+              className="animate-slide-up flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-200"
+            >
               <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
               <span>{formError}</span>
             </div>
@@ -239,7 +253,7 @@ export default function MentorDeskView({
                 min={1}
                 max={5}
                 value={creditCost}
-                onChange={(e) => setCreditCost(Number(e.target.value))}
+                onChange={(e) => setCreditCost(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
             </div>
